@@ -54,7 +54,7 @@ export async function execute(interaction) {
     const percent = Math.floor(Math.random() * 101) + 1;
 
     await interaction.reply({
-        content: `${target} is ${percent}% gay. ${getResult(percent)}`,
+        content: `:rainbow_flag:${target} is ${percent}% gay. ${getResult(percent)}:rainbow_flag:`,
         allowedMentions: { parse: ['users'] }
     });
 }
