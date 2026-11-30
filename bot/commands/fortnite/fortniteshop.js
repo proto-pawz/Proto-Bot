@@ -37,7 +37,7 @@ export const data = new SlashCommandBuilder()
     .setDescription('Fortnite utilities')
     .addSubcommand(subcommand => subcommand
         .setName('shop')
-        .setDescription("View today's Fortnite shop")
+        .setDescription('View today\'s Fortnite shop')
     )
     .addSubcommand(cosmeticSubcommand)
     .setIntegrationTypes(
