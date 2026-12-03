@@ -67,7 +67,6 @@ const OPTIONS = [
     { label: 'Groups', value: 'groups', emojiId: '1453500700091875379', fallback: '👥' },
     { label: 'Games', value: 'games', emojiId: '1453560762370101498', fallback: '🎮' },
     { label: 'Currently Wearing', value: 'wearing', emojiId: WARDROBE_EMOJI.id, fallback: WARDROBE_EMOJI.fallback },
-    { label: 'Previous Usernames', value: 'previousnames', emojiId: '1453512170263543919', fallback: '📜' },
     { label: 'Friends', value: 'friends', emojiId: '1453813216416235642', fallback: '🤝' },
     { label: 'Followers', value: 'followers', emojiId: '1453822076652879974', fallback: '📥' },
     { label: 'Following', value: 'following', emojiId: '1453822083032420504', fallback: '📤' },
@@ -969,20 +968,6 @@ function buildViewText(state) {
             ].join('\n');
         }
 
-        case 'previousnames': {
-            const names = data.usernameHistory
-                .map(entry => entry.name)
-                .filter(Boolean);
-
-            if (!names.length)
-                return '### Previous Usernames\nNo previous usernames.';
-
-            return [
-                `### Previous Usernames (${formatNumber(names.length)})`,
-                ...names.slice(0, 30).map(name => `-# ${escapeMarkdown(name)}`)
-            ].join('\n');
-        }
-
         case 'friends':
             return socialView(
                 'Friends',
@@ -1218,13 +1203,26 @@ export function buildPage(state) {
         )} (\`${primaryGroup.id}\`)`
         : '-# Primary Group: **None**';
 
+    const previousUsernames = data.usernameHistory
+        .map(entry => entry.name)
+        .filter(Boolean);
+    const previousNamesLine = previousUsernames.length
+        ? `-# Previous Usernames: ${previousUsernames
+            .slice(0, 10)
+            .map(name => `**${escapeMarkdown(name)}**`)
+            .join(', ')}${previousUsernames.length > 10
+            ? ` (+${formatNumber(previousUsernames.length - 10)} more)`
+            : ''}`
+        : '-# Previous Usernames: **None**';
+
     const detailText = new TextDisplayBuilder().setContent([
         `-# ID: **\`${data.id}\`**`,
         `-# Status: **${statusText(state)}**`,
         `-# Inventory: **${inventoryText(data)}**`,
         '-# Email Verified: **Unknown**',
         groupLine,
-        '-# Language: **English (US) 🇺🇸**'
+        '-# Language: **English (US) 🇺🇸**',
+        previousNamesLine
     ].join('\n'));
 
     if (data.avatarUrl) {
