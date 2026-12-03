@@ -44,6 +44,14 @@ const HEADERS = {
     'Accept-Language': 'en-US,en;q=0.9'
 };
 
+// Optional Roblox session cookie, used only for friends.roblox.com requests.
+const ROBLOX_COOKIE = process.env.ROBLOX_COOKIE?.trim();
+const ROBLOX_COOKIE_HEADER = ROBLOX_COOKIE
+    ? /(?:^|;\s*)\.?ROBLOSECURITY=/.test(ROBLOX_COOKIE)
+        ? ROBLOX_COOKIE
+        : `.ROBLOSECURITY=${ROBLOX_COOKIE}`
+    : null;
+
 const ROBLOX_REFERER = 'https://www.roblox.com/';
 const ROLIMONS_REFERER = 'https://www.rolimons.com/';
 const ITEM_DETAILS_URL = 'https://www.rolimons.com/itemapi/itemdetails';
@@ -79,13 +87,27 @@ export function isValidView(value) {
     return VIEW_VALUES.has(value);
 }
 
-function headersWithReferer(referer) {
-    return referer ? { ...HEADERS, Referer: referer } : { ...HEADERS };
+function isFriendsUrl(url) {
+    try {
+        return new URL(url).hostname === 'friends.roblox.com';
+    }
+    catch {
+        return false;
+    }
+}
+
+function headersWithReferer(referer, url) {
+    const headers = referer ? { ...HEADERS, Referer: referer } : { ...HEADERS };
+
+    if (ROBLOX_COOKIE_HEADER && isFriendsUrl(url))
+        headers.Cookie = ROBLOX_COOKIE_HEADER;
+
+    return headers;
 }
 
 async function fetchBuffer(url, referer) {
     const response = await fetch(url, {
-        headers: headersWithReferer(referer),
+        headers: headersWithReferer(referer, url),
         signal: AbortSignal.timeout(20_000)
     });
 
@@ -96,7 +118,7 @@ async function fetchBuffer(url, referer) {
 }
 
 async function curlBuffer(url, referer) {
-    const headers = headersWithReferer(referer);
+    const headers = headersWithReferer(referer, url);
     const args = [
         '--silent',
         '--show-error',
@@ -416,7 +438,7 @@ async function fetchProfileData(userId) {
             ROBLOX_REFERER
         ),
         friends: maybeJson(
-            `https://friends.roblox.com/v1/users/${userId}/friends?limit=12`,
+            `https://friends.roblox.com/v1/users/${userId}/friends?limit=100`,
             ROBLOX_REFERER
         ),
         followers: maybeJson(
