@@ -4,3 +4,4 @@ This is the source code for my discord bot. It's planned to be a multipurpose ac
 I'm hoping to learn code at the same time while I do this so I understand what I am actually doing.
 
 For questions/concerns about the code used, or if you own the code used and would like it removed, please contact me via Discord: his_moonl1ght
+
