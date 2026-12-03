@@ -53,6 +53,7 @@ const execFileAsync = promisify(execFile);
 const ACCENT = 0xd3d6f1;
 const FLAGS = MessageFlags.IsComponentsV2;
 const SELECT_TIMEOUT = 10 * 60 * 1000;
+const FRIENDS_PER_PAGE = 5;
 
 const PREMIUM_EMOJI = { id: '1500587708253474980', fallback: '✨' };
 const OFFLINE_EMOJI = { id: '1503168093885825066', fallback: '⚫' };
@@ -315,6 +316,44 @@ export async function ensureGroupDetails(state) {
         state.groupDetails.set(groupId, await fetchGroupDetails(groupId));
 
     return state.groupDetails.get(groupId);
+}
+
+export function friendPageCount(state) {
+    const friends = state?.data?.friends ?? [];
+
+    return Math.ceil(friends.length / FRIENDS_PER_PAGE);
+}
+
+export async function ensureFriendDetails(state) {
+    const friends = state?.data?.friends ?? [];
+    const index = state.friendIndex ?? 0;
+    const page = friends.slice(
+        index * FRIENDS_PER_PAGE,
+        (index + 1) * FRIENDS_PER_PAGE
+    );
+    const ids = page
+        .map(friend => Number(friend?.id))
+        .filter(id => Number.isInteger(id));
+
+    state.friendThumbnails ??= new Map();
+
+    const missing = ids.filter(id => !state.friendThumbnails.has(id));
+
+    if (!missing.length)
+        return;
+
+    const thumbnails = await maybeJson(
+        `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${missing.join(',')}&size=150x150&format=Png&isCircular=false`,
+        ROBLOX_REFERER
+    );
+
+    for (const thumbnail of thumbnails?.data ?? []) {
+        const id = Number(thumbnail?.targetId);
+        const url = safeUrl(thumbnail?.imageUrl);
+
+        if (Number.isInteger(id) && url)
+            state.friendThumbnails.set(id, url);
+    }
 }
 
 async function fetchProfileData(userId) {
@@ -608,6 +647,33 @@ function createGroupPaginationRow(state) {
                 .setDisabled(index >= count - 1),
             new ButtonBuilder()
                 .setCustomId(createButtonId(state, 'group-delete'))
+                .setEmoji(getEmoji(state.client, DELETE_EMOJI.id, DELETE_EMOJI.fallback))
+                .setStyle(ButtonStyle.Danger)
+        );
+}
+
+function createFriendPaginationRow(state) {
+    const index = state.friendIndex ?? 0;
+    const count = friendPageCount(state);
+
+    return new ActionRowBuilder()
+        .addComponents(
+            new ButtonBuilder()
+                .setCustomId(createButtonId(state, 'friend-prev'))
+                .setEmoji(getEmoji(state.client, LEFT_EMOJI.id, LEFT_EMOJI.fallback))
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(index <= 0),
+            new ButtonBuilder()
+                .setCustomId(createButtonId(state, 'friend-page'))
+                .setLabel(`${index + 1}/${count}`)
+                .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
+                .setCustomId(createButtonId(state, 'friend-next'))
+                .setEmoji(getEmoji(state.client, RIGHT_EMOJI.id, RIGHT_EMOJI.fallback))
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(index >= count - 1),
+            new ButtonBuilder()
+                .setCustomId(createButtonId(state, 'friend-delete'))
                 .setEmoji(getEmoji(state.client, DELETE_EMOJI.id, DELETE_EMOJI.fallback))
                 .setStyle(ButtonStyle.Danger)
         );
@@ -968,14 +1034,6 @@ function buildViewText(state) {
             ].join('\n');
         }
 
-        case 'friends':
-            return socialView(
-                'Friends',
-                data.friendCount,
-                data.friends,
-                `https://www.roblox.com/users/${data.id}/friends`
-            );
-
         case 'followers':
             return socialView(
                 'Followers',
@@ -1009,6 +1067,76 @@ function buildViewText(state) {
         default:
             return '';
     }
+}
+
+function buildFriendsPage(state) {
+    const data = state.data;
+    const container = new ContainerBuilder()
+        .setAccentColor(ACCENT);
+
+    const username = escapeMarkdown(data.user?.name || 'unknown');
+    const friends = data.friends ?? [];
+    const index = state.friendIndex ?? 0;
+    const page = friends.slice(
+        index * FRIENDS_PER_PAGE,
+        (index + 1) * FRIENDS_PER_PAGE
+    );
+
+    container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+            `**Friends (${formatNumber(data.friendCount || friends.length)})** — [@${username}](<https://roblox.com/users/${data.id}/profile>)`
+        )
+    );
+
+    container.addSeparatorComponents(separator());
+
+    if (!page.length) {
+        container.addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+                '-# Roblox does not expose this list publicly.'
+            )
+        );
+    }
+    else {
+        page.forEach((friend, position) => {
+            const friendId = Number(friend?.id);
+            const friendName = escapeMarkdown(
+                friend?.displayName || friend?.name || 'Unknown user'
+            );
+            const friendUsername = escapeMarkdown(friend?.name || 'unknown');
+            const text = new TextDisplayBuilder().setContent(
+                `[${friendName}](<https://roblox.com/users/${friendId}/profile>) @${friendUsername}\n-# **\`${friendId}\`**`
+            );
+            const thumbnail = state.friendThumbnails?.get(friendId);
+
+            if (thumbnail) {
+                container.addSectionComponents(
+                    new SectionBuilder()
+                        .addTextDisplayComponents(text)
+                        .setThumbnailAccessory(
+                            new ThumbnailBuilder().setURL(thumbnail)
+                        )
+                );
+            }
+            else {
+                container.addTextDisplayComponents(text);
+            }
+
+            if (position < page.length - 1)
+                container.addSeparatorComponents(separator());
+        });
+    }
+
+    container.addActionRowComponents(createSelectRow(state));
+
+    if (friendPageCount(state) > 1)
+        container.addActionRowComponents(createFriendPaginationRow(state));
+
+    return {
+        components: [container],
+        flags: FLAGS,
+        allowedMentions: { parse: [] }
+    };
 }
 
 function buildGroupsPage(state) {
@@ -1168,6 +1296,9 @@ export function buildPage(state) {
     if (state.view === 'avatar')
         return buildAvatarPage(state);
 
+    if (state.view === 'friends')
+        return buildFriendsPage(state);
+
     if (state.view === 'groups')
         return buildGroupsPage(state);
 
@@ -1326,6 +1457,8 @@ export async function execute(interaction) {
             view: 'profile',
             groupIndex: 0,
             groupDetails: new Map(),
+            friendIndex: 0,
+            friendThumbnails: new Map(),
             selectId: null
         };
 

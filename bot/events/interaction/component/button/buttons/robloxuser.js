@@ -3,7 +3,9 @@ import { MessageFlags } from 'discord.js';
 import {
     buildAvatarTemplate,
     buildPage,
-    ensureGroupDetails
+    ensureFriendDetails,
+    ensureGroupDetails,
+    friendPageCount
 } from '../../../../../commands/roblox/robloxuser.js';
 
 /**
@@ -33,31 +35,40 @@ export async function execute(interaction, data) {
     // Acknowledge first so Discord does not time out the interaction.
     await interaction.deferUpdate();
 
-    if (data.action === 'group-delete')
+    if (data.action.endsWith('-delete'))
         return interaction.deleteReply();
 
-    const count = state.data.groups.length;
+    const isFriends = data.action.startsWith('friend-');
+    const count = isFriends ? friendPageCount(state) : state.data.groups.length;
+    const indexKey = isFriends ? 'friendIndex' : 'groupIndex';
 
-    if (count) {
-        const index = state.groupIndex ?? 0;
+    if (count > 1) {
+        const index = state[indexKey] ?? 0;
 
-        if (data.action === 'group-prev')
-            state.groupIndex = Math.max(0, index - 1);
-        else if (data.action === 'group-next')
-            state.groupIndex = Math.min(count - 1, index + 1);
+        if (data.action.endsWith('-prev'))
+            state[indexKey] = Math.max(0, index - 1);
+        else if (data.action.endsWith('-next'))
+            state[indexKey] = Math.min(count - 1, index + 1);
     }
 
-    state.view = 'groups';
+    state.view = isFriends ? 'friends' : 'groups';
 
     try {
-        await ensureGroupDetails(state);
+        if (isFriends)
+            await ensureFriendDetails(state);
+        else
+            await ensureGroupDetails(state);
+
         await interaction.editReply(buildPage(state));
     }
     catch (error) {
-        console.error('Roblox groups pagination failed:', error);
+        console.error(
+            `Roblox ${isFriends ? 'friends' : 'groups'} pagination failed:`,
+            error
+        );
 
         return interaction.followUp({
-            content: '❌ Could not load that group. Please try again.',
+            content: `❌ Could not load that ${isFriends ? 'friend' : 'group'}. Please try again.`,
             flags: MessageFlags.Ephemeral
         });
     }
