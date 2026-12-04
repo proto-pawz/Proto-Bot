@@ -165,6 +165,64 @@ async function maybeJson(url, referer, options) {
     }
 }
 
+async function fetchUsersByIds(userIds) {
+    if (!userIds.length)
+        return [];
+
+    const response = await fetch('https://users.roblox.com/v1/users', {
+        method: 'POST',
+        headers: {
+            ...HEADERS,
+            'Content-Type': 'application/json',
+            Referer: ROBLOX_REFERER
+        },
+        body: JSON.stringify({
+            userIds,
+            excludeBannedUsers: false
+        }),
+        signal: AbortSignal.timeout(20_000)
+    });
+
+    if (!response.ok)
+        throw new Error(`HTTP ${response.status}`);
+
+    const data = await response.json();
+
+    return Array.isArray(data?.data) ? data.data : [];
+}
+
+async function hydrateFriendNames(friends) {
+    const list = Array.isArray(friends) ? friends : [];
+    const ids = list
+        .filter(friend => !friend?.name || !friend?.displayName)
+        .map(friend => Number(friend?.id))
+        .filter(id => Number.isInteger(id));
+
+    if (!ids.length)
+        return list;
+
+    let users;
+
+    try {
+        users = await fetchUsersByIds([...new Set(ids)]);
+    }
+    catch {
+        return list;
+    }
+
+    const byId = new Map(users.map(user => [Number(user?.id), user]));
+
+    return list.map(friend => {
+        const details = byId.get(Number(friend?.id));
+
+        return {
+            ...friend,
+            name: friend?.name || details?.name || '',
+            displayName: friend?.displayName || details?.displayName || ''
+        };
+    });
+}
+
 async function fetchPresence(userId) {
     try {
         const response = await fetch('https://presence.roblox.com/v1/presence/users', {
@@ -508,6 +566,8 @@ async function fetchProfileData(userId) {
         ? await fetchPresence(userId)
         : null;
 
+    const friends = await hydrateFriendNames(values.friends?.data ?? []);
+
     return {
         id: userId,
         user,
@@ -525,7 +585,7 @@ async function fetchProfileData(userId) {
         wearing: wearingIds,
         wearingItems,
         avatarDetails,
-        friends: values.friends?.data ?? [],
+        friends,
         followers: values.followers?.data ?? [],
         following: values.following?.data ?? [],
         rolimons,
@@ -1096,7 +1156,7 @@ function buildFriendsPage(state) {
     const container = new ContainerBuilder()
         .setAccentColor(ACCENT);
 
-    const username = escapeMarkdown(data.user?.name || 'unknown');
+    const username = data.user?.name || 'unknown';
     const friends = data.friends ?? [];
     const index = state.friendIndex ?? 0;
     const page = friends.slice(
@@ -1106,7 +1166,7 @@ function buildFriendsPage(state) {
 
     container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-            `**Friends (${formatNumber(data.friendCount || friends.length)})** — [@${username}](<https://roblox.com/users/${data.id}/profile>)`
+            `**Friends (${formatNumber(data.friendCount || friends.length)})** — [@${username}](https://roblox.com/users/${data.id}/profile)`
         )
     );
 
@@ -1122,12 +1182,10 @@ function buildFriendsPage(state) {
     else {
         page.forEach((friend, position) => {
             const friendId = Number(friend?.id);
-            const friendName = escapeMarkdown(
-                friend?.displayName || friend?.name || 'Unknown user'
-            );
-            const friendUsername = escapeMarkdown(friend?.name || 'unknown');
+            const friendName = friend?.displayName || friend?.name || 'Unknown user';
+            const friendUsername = friend?.name || 'unknown';
             const text = new TextDisplayBuilder().setContent(
-                `[${friendName}](<https://roblox.com/users/${friendId}/profile>) @${friendUsername}\n-# **\`${friendId}\`**`
+                `[${friendName}](https://roblox.com/users/${friendId}/profile) @${friendUsername}\n-# **\`${friendId}\`**`
             );
             const thumbnail = state.friendThumbnails?.get(friendId);
 
