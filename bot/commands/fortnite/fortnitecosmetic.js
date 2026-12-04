@@ -247,7 +247,9 @@ function parseDataFile(source) {
 let indexPromise;
 
 function getCosmeticIndex() {
-    indexPromise ??= requestText(ITEMS_URL)
+    // The unversioned data file is cached by Cloudflare and can lag behind
+    // the live site, so bust the cache when building the in-memory index.
+    indexPromise ??= requestText(`${ITEMS_URL}?v=${Date.now()}`)
         .then(parseDataFile)
         .catch(error => {
             indexPromise = undefined;
@@ -258,6 +260,7 @@ function getCosmeticIndex() {
 }
 
 function findCosmetic(items, queryText, typeId = null) {
+    const rawQuery = String(queryText ?? '').trim();
     const query = normalize(queryText);
 
     if (!query)
@@ -277,7 +280,11 @@ function findCosmetic(items, queryText, typeId = null) {
         const name = normalize(item.name);
         let score = 0;
 
-        if (name === query)
+        // An exact, case-sensitive match always beats partial names such as
+        // "Sugarplum" when the user typed "Sugar".
+        if (item.name === rawQuery)
+            score = 5;
+        else if (name === query)
             score = 4;
         else if (name.startsWith(query))
             score = 3;
@@ -290,7 +297,7 @@ function findCosmetic(items, queryText, typeId = null) {
             best = item;
             bestScore = score;
 
-            if (score === 4)
+            if (score === 5)
                 break;
         }
     }
