@@ -28,6 +28,7 @@ export const subcommand = subcommand => subcommand
     );
 
 const CRAFTY_URL = 'https://crafty.gg';
+const NMSR_URL = 'https://nmsr.nickac.dev';
 const HEADERS = {
     'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36',
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -166,6 +167,37 @@ async function lookupProfile(username) {
     return profile;
 }
 
+async function renderSkin(hash, slim, filename) {
+    if (!hash)
+        return null;
+
+    const model = slim === true ? '?alex' : slim === false ? '?steve' : '';
+
+    try {
+        const response = await fetch(`${NMSR_URL}/fullbody/${encodeURIComponent(hash)}${model}`, {
+            headers: {
+                'User-Agent': HEADERS['User-Agent'],
+                'Accept': 'image/png,image/*'
+            },
+            signal: AbortSignal.timeout(25_000)
+        });
+
+        if (!response.ok)
+            throw new Error(`NMSR responded with HTTP ${response.status}`);
+
+        const buffer = Buffer.from(await response.arrayBuffer());
+
+        if (buffer.length < 8 || buffer[0] !== 0x89 || buffer[1] !== 0x50 || buffer[2] !== 0x4E || buffer[3] !== 0x47)
+            throw new Error('NMSR did not return a PNG image');
+
+        return new AttachmentBuilder(buffer, { name: filename });
+    }
+    catch (error) {
+        console.error('Minecraft skin render failed:', error);
+        return null;
+    }
+}
+
 async function renderTexture(texture, filename) {
     if (!texture)
         return null;
@@ -194,7 +226,12 @@ async function buildGallery(entries) {
     const gallery = new MediaGalleryBuilder();
 
     for (const entry of entries) {
-        const attachment = await renderTexture(entry.texture, entry.filename);
+        let attachment = entry.render
+            ? await renderSkin(entry.hash, entry.slim, entry.filename)
+            : null;
+
+        if (!attachment)
+            attachment = await renderTexture(entry.texture, entry.filename);
 
         if (!attachment)
             continue;
@@ -257,6 +294,9 @@ async function buildProfileContainer(profile) {
         const label = dateLabel(skin.created_at ?? skin.changed_at);
 
         return {
+            render: true,
+            hash: skin.hash,
+            slim: skin.slim,
             texture: skin.texture,
             filename: `minecraft-skin-${index}.png`,
             description: index === 0
