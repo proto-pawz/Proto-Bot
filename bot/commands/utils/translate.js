@@ -52,15 +52,15 @@ export const data = new SlashCommandBuilder()
         .setRequired(true)
     )
     .addStringOption(option => option
-        .setName('inputlang')
-        .setDescription('Language of the input text (auto-detected if omitted).')
-        .setRequired(false)
-        .addChoices(...LANGUAGE_CHOICES)
-    )
-    .addStringOption(option => option
         .setName('outputlang')
         .setDescription('Language to translate the text into.')
         .setRequired(true)
+        .addChoices(...LANGUAGE_CHOICES)
+    )
+    .addStringOption(option => option
+        .setName('inputlang')
+        .setDescription('Language of the input text (auto-detected if omitted).')
+        .setRequired(false)
         .addChoices(...LANGUAGE_CHOICES)
     )
     .setIntegrationTypes(
