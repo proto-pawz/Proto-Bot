@@ -1170,20 +1170,6 @@ function buildViewText(state) {
             ].join('\n');
         }
 
-        case 'rolimons': {
-            if (!data.rolimons)
-                return '### Rolimons\nRolimons data is unavailable.';
-
-            return [
-                '### Rolimons',
-                `-# [Player page](<https://www.rolimons.com/player/${data.id}>)`,
-                `-# RAP: **${formatNumber(data.rolimonsStats.rap)}** • Value: **${formatNumber(data.rolimonsStats.value)}**`,
-                `-# Premium: **${data.rolimons.premium ? 'Yes' : 'No'}**`,
-                `-# Inventory: **${inventoryText(data)}**`,
-                `-# Last online: **${formatLastOnline(data.rolimons.lastOnline)}**`
-            ].join('\n');
-        }
-
         default:
             return '';
     }
@@ -1410,12 +1396,59 @@ function buildAvatarPage(state) {
     };
 }
 
+function buildRolimonsPage(state) {
+    const data = state.data;
+    const container = new ContainerBuilder()
+        .setAccentColor(ACCENT);
+
+    const username = data.user?.name || 'unknown';
+    const rolimonsUrl = `https://www.rolimons.com/player/${data.id}`;
+
+    container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+            `**Rolimons** — [@${username}](https://roblox.com/users/${data.id}/profile)`
+        )
+    );
+
+    container.addSeparatorComponents(separator());
+
+    if (!data.rolimons) {
+        container.addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+                '-# Rolimons data is unavailable for this user.'
+            )
+        );
+    }
+    else {
+        container.addTextDisplayComponents(
+            new TextDisplayBuilder().setContent([
+                `-# [Open Rolimons player page](${rolimonsUrl})`,
+                `-# RAP: **${formatNumber(data.rolimonsStats.rap)}** • Value: **${formatNumber(data.rolimonsStats.value)}**`,
+                `-# Premium: **${data.rolimons.premium ? 'Yes' : 'No'}**`,
+                `-# Inventory: **${inventoryText(data)}**`,
+                `-# Last online: **${formatLastOnline(data.rolimons.lastOnline)}**`
+            ].join('\n'))
+        );
+    }
+
+    container.addActionRowComponents(createSelectRow(state));
+
+    return {
+        components: [container],
+        flags: FLAGS,
+        allowedMentions: { parse: [] }
+    };
+}
+
 export function buildPage(state) {
     if (state.view === 'wearing')
         return buildWearingPage(state);
 
     if (state.view === 'avatar')
         return buildAvatarPage(state);
+
+    if (state.view === 'rolimons')
+        return buildRolimonsPage(state);
 
     if (isSocialView(state.view))
         return buildSocialPage(state, state.view);
