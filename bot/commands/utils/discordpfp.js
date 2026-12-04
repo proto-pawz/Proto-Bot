@@ -8,8 +8,7 @@ import {
     SeparatorBuilder,
     SeparatorSpacingSize,
     SlashCommandBuilder,
-    TextDisplayBuilder,
-    escapeMarkdown
+    TextDisplayBuilder
 } from 'discord.js';
 
 export const global = true;
@@ -49,30 +48,18 @@ function getAvatarUrl(user) {
 }
 
 function createContainer(user) {
-    const username = escapeMarkdown(user.username);
-    const displayName = user.displayName ?? user.globalName ?? user.username;
     const profileUrl = `https://discord.com/users/${user.id}`;
     const avatarUrl = getAvatarUrl(user);
-
-    const details = [
-        displayName && displayName !== user.username
-            ? `**Display Name:** ${escapeMarkdown(displayName)}`
-            : null,
-        `**User ID:** ${user.id}`
-    ].filter(Boolean).join('\n');
 
     return new ContainerBuilder()
         .setAccentColor(ACCENT)
         .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(`### [${username}](${profileUrl})`)
+            new TextDisplayBuilder().setContent(`### [${user.username}](${profileUrl})`)
         )
         .addSeparatorComponents(
             new SeparatorBuilder()
                 .setDivider(true)
                 .setSpacing(SeparatorSpacingSize.Small)
-        )
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(details)
         )
         .addMediaGalleryComponents(
             new MediaGalleryBuilder().addItems(
