@@ -15,12 +15,16 @@ import {
 export const global = true;
 
 export const data = new SlashCommandBuilder()
-    .setName('discord-pfp')
-    .setDescription('Show a Discord user\'s avatar as an image.')
-    .addUserOption(option => option
-        .setName('user')
-        .setDescription('The user whose avatar to show. Defaults to you.')
-        .setRequired(false)
+    .setName('discord')
+    .setDescription('Discord utilities.')
+    .addSubcommand(subcommand => subcommand
+        .setName('pfp')
+        .setDescription('Show a Discord user\'s avatar as an image.')
+        .addUserOption(option => option
+            .setName('user')
+            .setDescription('The user whose avatar to show. Defaults to you.')
+            .setRequired(false)
+        )
     )
     .setIntegrationTypes(
         ApplicationIntegrationType.GuildInstall,
