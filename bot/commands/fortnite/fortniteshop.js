@@ -29,6 +29,10 @@ import {
     execute as executeCosmetic,
     subcommand as cosmeticSubcommand
 } from './fortnitecosmetic.js';
+import {
+    execute as executeProfile,
+    subcommand as profileSubcommand
+} from './fortniteprofile.js';
 
 export const global = true;
 
@@ -40,6 +44,7 @@ export const data = new SlashCommandBuilder()
         .setDescription('View today\'s Fortnite shop')
     )
     .addSubcommand(cosmeticSubcommand)
+    .addSubcommand(profileSubcommand)
     .setIntegrationTypes(
         ApplicationIntegrationType.GuildInstall,
         ApplicationIntegrationType.UserInstall
@@ -477,6 +482,9 @@ export async function execute(interaction) {
 
     if (subcommandName === 'cosmetic')
         return executeCosmetic(interaction);
+
+    if (subcommandName === 'profile')
+        return executeProfile(interaction);
 
     if (subcommandName !== 'shop')
         return;
