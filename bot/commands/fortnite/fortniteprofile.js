@@ -1,6 +1,12 @@
 import {
-    EmbedBuilder,
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    ContainerBuilder,
     MessageFlags,
+    SeparatorBuilder,
+    SeparatorSpacingSize,
+    TextDisplayBuilder,
     escapeMarkdown
 } from 'discord.js';
 
@@ -20,7 +26,8 @@ const HEADERS = {
     'Accept': 'application/json',
     'User-Agent': 'ProtoBot (https://github.com/proto-pawz/Proto-Bot)'
 };
-const EMBED_COLOR = 0x9D4DFF;
+const ACCENT_COLOR = 0x9D4DFF;
+const FLAGS = MessageFlags.IsComponentsV2;
 const MODES = ['solo', 'duo', 'squad', 'trio'];
 const NUMBER_FORMAT = new Intl.NumberFormat('en-US');
 
@@ -139,7 +146,13 @@ async function fetchStats(accountId) {
     return fetchJson(url);
 }
 
-function buildEmbed(name, stats) {
+function separator() {
+    return new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small);
+}
+
+function buildProfileContainer(name, stats) {
     const { totals, modes } = aggregateStats(stats.groupedStats);
     const season = currentSeason(stats.seasonLevels);
     const deaths = Math.max(0, totals.matches - totals.wins);
@@ -147,35 +160,20 @@ function buildEmbed(name, stats) {
     const winRate = totals.matches > 0 ? totals.wins / totals.matches * 100 : null;
     const playtime = Math.round(totals.minutes / 60);
     const profileUrl = `${PROFILE_URL}/${encodeURIComponent(name)}/matchmaking/overview`;
-    const escapedName = escapeMarkdown(name);
 
-    const embed = new EmbedBuilder()
-        .setColor(EMBED_COLOR)
-        .setTitle(`Fortnite Stats — ${name}`)
-        .setURL(profileUrl)
-        .setDescription(
-            `Lifetime Battle Royale stats for **${escapedName}**\n`
-            + `-# [View on Fortnite Tracker](${profileUrl})`
-        )
-        .addFields(
-            { name: 'Matches', value: formatNumber(totals.matches), inline: true },
-            { name: 'Wins', value: formatNumber(totals.wins), inline: true },
-            { name: 'Win Rate', value: winRate === null ? '—' : `${formatDecimal(winRate, 1)}%`, inline: true },
-            { name: 'Kills', value: formatNumber(totals.kills), inline: true },
-            { name: 'K/D', value: formatDecimal(kd), inline: true },
-            { name: 'Score', value: formatNumber(totals.score), inline: true },
-            { name: 'Playtime', value: `${formatNumber(playtime)} hours`, inline: true },
-            {
-                name: 'Current Season',
-                value: season ? `Season ${season.season} · Level ${formatNumber(season.level)}` : '—',
-                inline: true
-            },
-            {
-                name: 'Last Match',
-                value: totals.lastPlayed ? `<t:${Math.floor(totals.lastPlayed / 1000)}:R>` : '—',
-                inline: true
-            }
-        );
+    const statLines = [
+        `**Matches:** ${formatNumber(totals.matches)} · `
+            + `**Wins:** ${formatNumber(totals.wins)} · `
+            + `**Win Rate:** ${winRate === null ? '—' : `${formatDecimal(winRate, 1)}%`}`,
+        `**Kills:** ${formatNumber(totals.kills)} · `
+            + `**K/D:** ${formatDecimal(kd)} · `
+            + `**Score:** ${formatNumber(totals.score)}`,
+        `**Playtime:** ${formatNumber(playtime)} hours · `
+            + '**Current Season:** '
+            + (season ? `Season ${season.season} · Level ${formatNumber(season.level)}` : '—'),
+        '**Last Match:** '
+            + (totals.lastPlayed ? `<t:${Math.floor(totals.lastPlayed / 1000)}:R>` : '—')
+    ];
 
     const modeLines = MODES
         .map(mode => ({ mode, stats: modes[mode] }))
@@ -187,12 +185,54 @@ function buildEmbed(name, stats) {
                 + `${formatNumber(stats.matches)} matches (${formatDecimal(rate, 1)}%)`;
         });
 
-    if (modeLines.length)
-        embed.addFields({ name: 'Modes', value: modeLines.join('\n') });
+    const container = new ContainerBuilder()
+        .setAccentColor(ACCENT_COLOR)
+        .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+                `## Fortnite Stats — ${escapeMarkdown(name)}\n`
+                + '-# Lifetime Battle Royale stats'
+            )
+        )
+        .addSeparatorComponents(separator())
+        .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(statLines.join('\n'))
+        );
 
-    return embed
-        .setFooter({ text: 'Data: Osirion Fortnite API' })
-        .setTimestamp();
+    if (modeLines.length)
+        container
+            .addSeparatorComponents(separator())
+            .addTextDisplayComponents(
+                new TextDisplayBuilder().setContent(
+                    `### Modes\n${modeLines.join('\n')}`
+                )
+            );
+
+    return container
+        .addSeparatorComponents(separator())
+        .addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setStyle(ButtonStyle.Link)
+                    .setLabel('View on Fortnite Tracker')
+                    .setURL(profileUrl)
+            )
+        )
+        .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent('-# Data: Osirion Fortnite API')
+        );
+}
+
+function createNotice(content) {
+    return {
+        components: [
+            new ContainerBuilder()
+                .addTextDisplayComponents(
+                    new TextDisplayBuilder().setContent(content)
+                )
+        ],
+        flags: FLAGS,
+        allowedMentions: { parse: [] }
+    };
 }
 
 export async function execute(interaction) {
@@ -205,21 +245,25 @@ export async function execute(interaction) {
             flags: MessageFlags.Ephemeral
         });
 
-    await interaction.deferReply();
+    await interaction.deferReply({ flags: FLAGS });
 
     try {
         const account = await lookupAccount(username);
         const stats = await fetchStats(account.id);
 
-        await interaction.editReply({ embeds: [buildEmbed(account.name, stats)] });
+        await interaction.editReply({
+            components: [buildProfileContainer(account.name, stats)],
+            flags: FLAGS,
+            allowedMentions: { parse: [] }
+        });
     }
     catch (error) {
         console.error('Fortnite profile lookup failed:', error);
 
-        await interaction.editReply({
-            content: error?.code === 'NOT_FOUND'
+        await interaction.editReply(createNotice(
+            error?.code === 'NOT_FOUND'
                 ? `❌ No Epic Games account found for **${escapedName}**.`
                 : '❌ Could not load those Fortnite stats. Please try again.'
-        });
+        ));
     }
 }
