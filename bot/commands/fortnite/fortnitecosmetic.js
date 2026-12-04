@@ -14,6 +14,38 @@ import {
 
 import { getEmoji } from '../music/spotifysearch.js';
 
+// fortnite.gg's item `type` IDs. Discord caps an option at 25 choices.
+const COSMETIC_TYPES = {
+    outfit: { id: 1, label: 'Skin / Outfit' },
+    emote: { id: 6, label: 'Emote' },
+    backpack: { id: 2, label: 'Back Bling' },
+    pickaxe: { id: 3, label: 'Pickaxe' },
+    glider: { id: 4, label: 'Glider' },
+    wrap: { id: 7, label: 'Wrap' },
+    loadingscreen: { id: 12, label: 'Loading Screen' },
+    music: { id: 13, label: 'Music' },
+    jamtrack: { id: 20, label: 'Jam Track' },
+    contrail: { id: 5, label: 'Contrail' },
+    spray: { id: 9, label: 'Spray' },
+    emoji: { id: 10, label: 'Emoji' },
+    toy: { id: 11, label: 'Toy' },
+    banner: { id: 16, label: 'Banner' },
+    bundle: { id: 14, label: 'Bundle' },
+    car: { id: 17, label: 'Car' },
+    decal: { id: 18, label: 'Decal' },
+    wheels: { id: 19, label: 'Wheels' },
+    kicks: { id: 31, label: 'Kicks' },
+    sidekick: { id: 32, label: 'Sidekick' },
+    guitar: { id: 23, label: 'Guitar' },
+    drums: { id: 22, label: 'Drums' },
+    bass: { id: 21, label: 'Bass' },
+    keytar: { id: 24, label: 'Keytar' },
+    microphone: { id: 25, label: 'Microphone' }
+};
+
+const TYPE_CHOICES = Object.entries(COSMETIC_TYPES)
+    .map(([value, type]) => ({ name: type.label, value }));
+
 export const subcommand = subcommand => subcommand
     .setName('cosmetic')
     .setDescription('Look up a Fortnite cosmetic')
@@ -22,6 +54,12 @@ export const subcommand = subcommand => subcommand
         .setDescription('Cosmetic name to search for')
         .setMaxLength(100)
         .setRequired(true)
+    )
+    .addStringOption(option => option
+        .setName('type')
+        .setDescription('Only search within a specific cosmetic type')
+        .setRequired(false)
+        .addChoices(...TYPE_CHOICES)
     );
 
 const COSMETICS_URL = 'https://fortnite.gg/cosmetics';
@@ -219,7 +257,7 @@ function getCosmeticIndex() {
     return indexPromise;
 }
 
-function findCosmetic(items, queryText) {
+function findCosmetic(items, queryText, typeId = null) {
     const query = normalize(queryText);
 
     if (!query)
@@ -231,6 +269,9 @@ function findCosmetic(items, queryText) {
 
     for (const item of items) {
         if (!item.name || item.id === 9999999)
+            continue;
+
+        if (typeId !== null && item.type !== typeId)
             continue;
 
         const name = normalize(item.name);
@@ -369,6 +410,8 @@ function createNotice(content) {
 
 export async function execute(interaction) {
     const query = interaction.options.getString('name').trim();
+    const typeValue = interaction.options.getString('type');
+    const type = typeValue ? COSMETIC_TYPES[typeValue] ?? null : null;
 
     if (!query)
         return interaction.reply(createNotice('❌ Provide a cosmetic name to search for.'));
@@ -377,11 +420,11 @@ export async function execute(interaction) {
 
     try {
         const index = await getCosmeticIndex();
-        const item = findCosmetic(index.items, query);
+        const item = findCosmetic(index.items, query, type?.id ?? null);
 
         if (!item)
             return interaction.editReply(createNotice(
-                `❌ No cosmetic found for \`${escapeText(query)}\`.`
+                `❌ No ${type ? `${type.label} ` : ''}cosmetic found for \`${escapeText(query)}\`.`
             ));
 
         const detail = await fetchCosmetic(item.id);
