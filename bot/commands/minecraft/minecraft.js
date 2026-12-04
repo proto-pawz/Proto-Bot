@@ -15,7 +15,7 @@ import {
 
 export const global = true;
 
-const data = new SlashCommandBuilder()
+export const data = new SlashCommandBuilder()
     .setName('minecraft')
     .setDescription('Minecraft utilities')
     .addSubcommand(userSubcommand)
