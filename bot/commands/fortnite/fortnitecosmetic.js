@@ -82,6 +82,48 @@ function capitalize(value) {
     return value ? value.charAt(0).toUpperCase() + value.slice(1) : null;
 }
 
+function formatPrice(value) {
+    const price = Number(value);
+
+    return Number.isFinite(price) && price > 0
+        ? price.toLocaleString('en-US')
+        : null;
+}
+
+function priceLabel(detailPrice, indexPrice) {
+    const text = String(detailPrice ?? '').trim();
+
+    if (text)
+        return /^[\d,]+$/.test(text) ? `${text} V-Bucks` : text;
+
+    const fallback = formatPrice(indexPrice);
+
+    return fallback ? `${fallback} V-Bucks` : null;
+}
+
+// The site's item index stores dates as YYMMDD (for example 251215).
+function formatIndexDate(value) {
+    const digits = String(value ?? '').trim();
+
+    if (!/^\d{6}$/.test(digits))
+        return null;
+
+    const year = 2000 + Number(digits.slice(0, 2));
+    const month = Number(digits.slice(2, 4));
+    const day = Number(digits.slice(4, 6));
+    const date = new Date(Date.UTC(year, month - 1, day));
+
+    if (Number.isNaN(date.getTime()))
+        return null;
+
+    return new Intl.DateTimeFormat('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC'
+    }).format(date);
+}
+
 async function tryFetch(url) {
     try {
         const response = await fetch(url, {
@@ -230,6 +272,14 @@ async function fetchCosmetic(id) {
         /<div class='fn-detail-desc grey'>([\s\S]*?)<\/div>/.exec(html)?.[1]
     ) || null;
 
+    const price = clean(
+        /<div class='fn-item-price'[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1]
+    ) || null;
+
+    const lastSeen = clean(
+        /<th scope='row' class='grey'>Last seen:<\/th><td[^>]*>([\s\S]*?)<\/td>/.exec(html)?.[1]
+    )?.replace(/\s*\([^)]*\)\s*$/, '') || null;
+
     const introduced = clean(
         /<th scope='row' class='grey'>Introduced in:<\/th><td[^>]*>([\s\S]*?)<\/td>/.exec(html)?.[1]
     ) || null;
@@ -246,6 +296,8 @@ async function fetchCosmetic(id) {
         type,
         rarity,
         description,
+        price,
+        lastSeen,
         introduced,
         collab,
         iconUrl: new URL(decodeEntities(icon), COSMETICS_URL).toString()
@@ -265,12 +317,16 @@ function buildPage(client, item, detail, index) {
         : emoji.name;
     const searchUrl = `${COSMETICS_URL}?search=${encodeURIComponent(detail.name)}`;
     const set = detail.collab ?? capitalize(index.sets[item.set] ?? null);
+    const price = priceLabel(detail.price, item.p);
+    const lastSeen = detail.lastSeen || formatIndexDate(item.l);
 
     const info = [
         detail.type ? `**Type:** ${escapeText(detail.type)}` : null,
         detail.rarity ? `**Rarity:** ${escapeText(detail.rarity)}` : null,
         set ? `**Set:** ${escapeText(set)}` : null,
+        price ? `**Price:** ${escapeText(price)}` : null,
         detail.introduced ? `**Introduced:** ${escapeText(detail.introduced)}` : null,
+        lastSeen ? `**Last Seen:** ${escapeText(lastSeen)}` : null,
         detail.description ? `-# ${escapeText(detail.description)}` : null
     ].filter(Boolean).join('\n');
 
