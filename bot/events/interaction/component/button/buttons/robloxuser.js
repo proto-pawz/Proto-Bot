@@ -3,9 +3,10 @@ import { MessageFlags } from 'discord.js';
 import {
     buildAvatarTemplate,
     buildPage,
-    ensureFriendDetails,
     ensureGroupDetails,
-    friendPageCount
+    ensureSocialDetails,
+    paginateSocialList,
+    socialActionView
 } from '../../../../../commands/roblox/robloxuser.js';
 
 /**
@@ -38,24 +39,29 @@ export async function execute(interaction, data) {
     if (data.action.endsWith('-delete'))
         return interaction.deleteReply();
 
-    const isFriends = data.action.startsWith('friend-');
-    const count = isFriends ? friendPageCount(state) : state.data.groups.length;
-    const indexKey = isFriends ? 'friendIndex' : 'groupIndex';
+    const socialView = socialActionView(data.action);
 
-    if (count > 1) {
-        const index = state[indexKey] ?? 0;
+    if (socialView) {
+        paginateSocialList(state, socialView, data.action);
+        state.view = socialView;
+    }
+    else {
+        const index = state.groupIndex ?? 0;
+        const count = state.data.groups.length;
 
-        if (data.action.endsWith('-prev'))
-            state[indexKey] = Math.max(0, index - 1);
-        else if (data.action.endsWith('-next'))
-            state[indexKey] = Math.min(count - 1, index + 1);
+        if (count > 1) {
+            if (data.action.endsWith('-prev'))
+                state.groupIndex = Math.max(0, index - 1);
+            else if (data.action.endsWith('-next'))
+                state.groupIndex = Math.min(count - 1, index + 1);
+        }
+
+        state.view = 'groups';
     }
 
-    state.view = isFriends ? 'friends' : 'groups';
-
     try {
-        if (isFriends)
-            await ensureFriendDetails(state);
+        if (socialView)
+            await ensureSocialDetails(state, socialView);
         else
             await ensureGroupDetails(state);
 
@@ -63,12 +69,12 @@ export async function execute(interaction, data) {
     }
     catch (error) {
         console.error(
-            `Roblox ${isFriends ? 'friends' : 'groups'} pagination failed:`,
+            `Roblox ${socialView ?? 'group'} pagination failed:`,
             error
         );
 
         return interaction.followUp({
-            content: `❌ Could not load that ${isFriends ? 'friend' : 'group'}. Please try again.`,
+            content: `❌ Could not load that ${socialView ? 'page' : 'group'}. Please try again.`,
             flags: MessageFlags.Ephemeral
         });
     }

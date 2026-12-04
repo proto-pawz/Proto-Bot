@@ -61,7 +61,7 @@ const execFileAsync = promisify(execFile);
 const ACCENT = 0xd3d6f1;
 const FLAGS = MessageFlags.IsComponentsV2;
 const SELECT_TIMEOUT = 10 * 60 * 1000;
-const FRIENDS_PER_PAGE = 5;
+const SOCIAL_PER_PAGE = 5;
 
 const PREMIUM_EMOJI = { id: '1500587708253474980', fallback: '✨' };
 const OFFLINE_EMOJI = { id: '1503168093885825066', fallback: '⚫' };
@@ -85,6 +85,47 @@ const OPTIONS = [
 export const VIEW_VALUES = new Set(OPTIONS.map(option => option.value));
 export function isValidView(value) {
     return VIEW_VALUES.has(value);
+}
+
+const SOCIAL_LISTS = {
+    friends: {
+        title: 'Friends',
+        countKey: 'friendCount',
+        listKey: 'friends',
+        indexKey: 'friendIndex',
+        thumbnailsKey: 'friendThumbnails',
+        action: 'friend'
+    },
+    followers: {
+        title: 'Followers',
+        countKey: 'followerCount',
+        listKey: 'followers',
+        indexKey: 'followerIndex',
+        thumbnailsKey: 'followerThumbnails',
+        action: 'follower'
+    },
+    following: {
+        title: 'Following',
+        countKey: 'followingCount',
+        listKey: 'following',
+        indexKey: 'followingIndex',
+        thumbnailsKey: 'followingThumbnails',
+        action: 'following'
+    }
+};
+
+const SOCIAL_ACTION_VIEWS = Object.fromEntries(
+    Object.entries(SOCIAL_LISTS).map(([view, config]) => [config.action, view])
+);
+
+export function isSocialView(value) {
+    return Object.hasOwn(SOCIAL_LISTS, value);
+}
+
+export function socialActionView(action) {
+    const prefix = String(action ?? '').split('-')[0];
+
+    return SOCIAL_ACTION_VIEWS[prefix] ?? null;
 }
 
 function isFriendsUrl(url) {
@@ -191,34 +232,34 @@ async function fetchUsersByIds(userIds) {
     return Array.isArray(data?.data) ? data.data : [];
 }
 
-async function hydrateFriendNames(friends) {
-    const list = Array.isArray(friends) ? friends : [];
+async function hydrateUserNames(users) {
+    const list = Array.isArray(users) ? users : [];
     const ids = list
-        .filter(friend => !friend?.name || !friend?.displayName)
-        .map(friend => Number(friend?.id))
+        .filter(user => !user?.name || !user?.displayName)
+        .map(user => Number(user?.id))
         .filter(id => Number.isInteger(id));
 
     if (!ids.length)
         return list;
 
-    let users;
+    let details;
 
     try {
-        users = await fetchUsersByIds([...new Set(ids)]);
+        details = await fetchUsersByIds([...new Set(ids)]);
     }
     catch {
         return list;
     }
 
-    const byId = new Map(users.map(user => [Number(user?.id), user]));
+    const byId = new Map(details.map(user => [Number(user?.id), user]));
 
-    return list.map(friend => {
-        const details = byId.get(Number(friend?.id));
+    return list.map(user => {
+        const info = byId.get(Number(user?.id));
 
         return {
-            ...friend,
-            name: friend?.name || details?.name || '',
-            displayName: friend?.displayName || details?.displayName || ''
+            ...user,
+            name: user?.name || info?.name || '',
+            displayName: user?.displayName || info?.displayName || ''
         };
     });
 }
@@ -398,26 +439,54 @@ export async function ensureGroupDetails(state) {
     return state.groupDetails.get(groupId);
 }
 
-export function friendPageCount(state) {
-    const friends = state?.data?.friends ?? [];
+export function socialPageCount(state, view) {
+    const config = SOCIAL_LISTS[view];
 
-    return Math.ceil(friends.length / FRIENDS_PER_PAGE);
+    if (!config)
+        return 0;
+
+    const users = state?.data?.[config.listKey] ?? [];
+
+    return Math.ceil(users.length / SOCIAL_PER_PAGE);
 }
 
-export async function ensureFriendDetails(state) {
-    const friends = state?.data?.friends ?? [];
-    const index = state.friendIndex ?? 0;
-    const page = friends.slice(
-        index * FRIENDS_PER_PAGE,
-        (index + 1) * FRIENDS_PER_PAGE
+export function paginateSocialList(state, view, action) {
+    const config = SOCIAL_LISTS[view];
+    const count = socialPageCount(state, view);
+
+    if (!config || count <= 1)
+        return count;
+
+    const index = state[config.indexKey] ?? 0;
+
+    if (String(action).endsWith('-prev'))
+        state[config.indexKey] = Math.max(0, index - 1);
+    else if (String(action).endsWith('-next'))
+        state[config.indexKey] = Math.min(count - 1, index + 1);
+
+    return count;
+}
+
+export async function ensureSocialDetails(state, view) {
+    const config = SOCIAL_LISTS[view];
+
+    if (!config)
+        return;
+
+    const users = state?.data?.[config.listKey] ?? [];
+    const index = state[config.indexKey] ?? 0;
+    const page = users.slice(
+        index * SOCIAL_PER_PAGE,
+        (index + 1) * SOCIAL_PER_PAGE
     );
     const ids = page
-        .map(friend => Number(friend?.id))
+        .map(user => Number(user?.id))
         .filter(id => Number.isInteger(id));
 
-    state.friendThumbnails ??= new Map();
+    state[config.thumbnailsKey] ??= new Map();
 
-    const missing = ids.filter(id => !state.friendThumbnails.has(id));
+    const cache = state[config.thumbnailsKey];
+    const missing = ids.filter(id => !cache.has(id));
 
     if (!missing.length)
         return;
@@ -432,7 +501,7 @@ export async function ensureFriendDetails(state) {
         const url = safeUrl(thumbnail?.imageUrl);
 
         if (Number.isInteger(id) && url)
-            state.friendThumbnails.set(id, url);
+            cache.set(id, url);
     }
 }
 
@@ -500,11 +569,11 @@ async function fetchProfileData(userId) {
             ROBLOX_REFERER
         ),
         followers: maybeJson(
-            `https://friends.roblox.com/v1/users/${userId}/followers?limit=12`,
+            `https://friends.roblox.com/v1/users/${userId}/followers?limit=100`,
             ROBLOX_REFERER
         ),
         following: maybeJson(
-            `https://friends.roblox.com/v1/users/${userId}/followings?limit=12`,
+            `https://friends.roblox.com/v1/users/${userId}/followings?limit=100`,
             ROBLOX_REFERER
         ),
         rolimons: maybeJson(
@@ -566,7 +635,11 @@ async function fetchProfileData(userId) {
         ? await fetchPresence(userId)
         : null;
 
-    const friends = await hydrateFriendNames(values.friends?.data ?? []);
+    const [friends, followers, following] = await Promise.all([
+        hydrateUserNames(values.friends?.data ?? []),
+        hydrateUserNames(values.followers?.data ?? []),
+        hydrateUserNames(values.following?.data ?? [])
+    ]);
 
     return {
         id: userId,
@@ -586,8 +659,8 @@ async function fetchProfileData(userId) {
         wearingItems,
         avatarDetails,
         friends,
-        followers: values.followers?.data ?? [],
-        following: values.following?.data ?? [],
+        followers,
+        following,
         rolimons,
         rolimonsStats,
         presence
@@ -734,28 +807,30 @@ function createGroupPaginationRow(state) {
         );
 }
 
-function createFriendPaginationRow(state) {
-    const index = state.friendIndex ?? 0;
-    const count = friendPageCount(state);
+function createSocialPaginationRow(state, view) {
+    const config = SOCIAL_LISTS[view];
+    const index = state[config.indexKey] ?? 0;
+    const count = socialPageCount(state, view);
+    const prefix = config.action;
 
     return new ActionRowBuilder()
         .addComponents(
             new ButtonBuilder()
-                .setCustomId(createButtonId(state, 'friend-prev'))
+                .setCustomId(createButtonId(state, `${prefix}-prev`))
                 .setEmoji(getEmoji(state.client, LEFT_EMOJI.id, LEFT_EMOJI.fallback))
                 .setStyle(ButtonStyle.Secondary)
                 .setDisabled(index <= 0),
             new ButtonBuilder()
-                .setCustomId(createButtonId(state, 'friend-page'))
+                .setCustomId(createButtonId(state, `${prefix}-page`))
                 .setLabel(`${index + 1}/${count}`)
                 .setStyle(ButtonStyle.Secondary),
             new ButtonBuilder()
-                .setCustomId(createButtonId(state, 'friend-next'))
+                .setCustomId(createButtonId(state, `${prefix}-next`))
                 .setEmoji(getEmoji(state.client, RIGHT_EMOJI.id, RIGHT_EMOJI.fallback))
                 .setStyle(ButtonStyle.Secondary)
                 .setDisabled(index >= count - 1),
             new ButtonBuilder()
-                .setCustomId(createButtonId(state, 'friend-delete'))
+                .setCustomId(createButtonId(state, `${prefix}-delete`))
                 .setEmoji(getEmoji(state.client, DELETE_EMOJI.id, DELETE_EMOJI.fallback))
                 .setStyle(ButtonStyle.Danger)
         );
@@ -1045,27 +1120,6 @@ function buildWearingPage(state) {
     };
 }
 
-function socialView(title, count, users, url) {
-    const lines = [
-        `### ${title} (${formatNumber(count)})`,
-        `-# [Open ${title.toLowerCase()} page](<${url}>)`
-    ];
-
-    if (users.length) {
-        lines.push(...users.slice(0, 12).map(user =>
-            `-# ${mdLink(
-                user.displayName || user.name || 'Unknown user',
-                `https://www.roblox.com/users/${user.id}/profile`
-            )}`
-        ));
-    }
-    else {
-        lines.push('-# Roblox does not expose this list publicly.');
-    }
-
-    return lines.join('\n');
-}
-
 function buildViewText(state) {
     const data = state.data;
 
@@ -1116,22 +1170,6 @@ function buildViewText(state) {
             ].join('\n');
         }
 
-        case 'followers':
-            return socialView(
-                'Followers',
-                data.followerCount,
-                data.followers,
-                `https://www.roblox.com/users/${data.id}/followers`
-            );
-
-        case 'following':
-            return socialView(
-                'Following',
-                data.followingCount,
-                data.following,
-                `https://www.roblox.com/users/${data.id}/following`
-            );
-
         case 'rolimons': {
             if (!data.rolimons)
                 return '### Rolimons\nRolimons data is unavailable.';
@@ -1151,22 +1189,25 @@ function buildViewText(state) {
     }
 }
 
-function buildFriendsPage(state) {
+function buildSocialPage(state, view) {
+    const config = SOCIAL_LISTS[view];
     const data = state.data;
     const container = new ContainerBuilder()
         .setAccentColor(ACCENT);
 
     const username = data.user?.name || 'unknown';
-    const friends = data.friends ?? [];
-    const index = state.friendIndex ?? 0;
-    const page = friends.slice(
-        index * FRIENDS_PER_PAGE,
-        (index + 1) * FRIENDS_PER_PAGE
+    const users = data[config.listKey] ?? [];
+    const index = state[config.indexKey] ?? 0;
+    const page = users.slice(
+        index * SOCIAL_PER_PAGE,
+        (index + 1) * SOCIAL_PER_PAGE
     );
+    const count = data[config.countKey] || users.length;
+    const thumbnails = state[config.thumbnailsKey];
 
     container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-            `**Friends (${formatNumber(data.friendCount || friends.length)})** — [@${username}](https://roblox.com/users/${data.id}/profile)`
+            `**${config.title} (${formatNumber(count)})** — [@${username}](https://roblox.com/users/${data.id}/profile)`
         )
     );
 
@@ -1180,14 +1221,14 @@ function buildFriendsPage(state) {
         );
     }
     else {
-        page.forEach((friend, position) => {
-            const friendId = Number(friend?.id);
-            const friendName = friend?.displayName || friend?.name || 'Unknown user';
-            const friendUsername = friend?.name || 'unknown';
+        page.forEach((user, position) => {
+            const userId = Number(user?.id);
+            const displayName = user?.displayName || user?.name || 'Unknown user';
+            const userName = user?.name || 'unknown';
             const text = new TextDisplayBuilder().setContent(
-                `[${friendName}](https://roblox.com/users/${friendId}/profile) @${friendUsername}\n-# **\`${friendId}\`**`
+                `[${displayName}](https://roblox.com/users/${userId}/profile) @${userName}\n-# **\`${userId}\`**`
             );
-            const thumbnail = state.friendThumbnails?.get(friendId);
+            const thumbnail = thumbnails?.get(userId);
 
             if (thumbnail) {
                 container.addSectionComponents(
@@ -1209,8 +1250,8 @@ function buildFriendsPage(state) {
 
     container.addActionRowComponents(createSelectRow(state));
 
-    if (friendPageCount(state) > 1)
-        container.addActionRowComponents(createFriendPaginationRow(state));
+    if (socialPageCount(state, view) > 1)
+        container.addActionRowComponents(createSocialPaginationRow(state, view));
 
     return {
         components: [container],
@@ -1376,8 +1417,8 @@ export function buildPage(state) {
     if (state.view === 'avatar')
         return buildAvatarPage(state);
 
-    if (state.view === 'friends')
-        return buildFriendsPage(state);
+    if (isSocialView(state.view))
+        return buildSocialPage(state, state.view);
 
     if (state.view === 'groups')
         return buildGroupsPage(state);
@@ -1539,6 +1580,10 @@ export async function execute(interaction) {
             groupDetails: new Map(),
             friendIndex: 0,
             friendThumbnails: new Map(),
+            followerIndex: 0,
+            followerThumbnails: new Map(),
+            followingIndex: 0,
+            followingThumbnails: new Map(),
             selectId: null
         };
 

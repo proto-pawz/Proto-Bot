@@ -3,8 +3,9 @@ import { MessageFlags } from 'discord.js';
 import {
     buildPage,
     createSelectId,
-    ensureFriendDetails,
     ensureGroupDetails,
+    ensureSocialDetails,
+    isSocialView,
     isValidView
 } from '../../../../../commands/roblox/robloxuser.js';
 
@@ -40,8 +41,8 @@ export async function execute(interaction, data) {
     state.view = view;
     state.selectId = createSelectId(state);
 
-    if (view === 'friends')
-        await ensureFriendDetails(state);
+    if (isSocialView(view))
+        await ensureSocialDetails(state, view);
     else
         await ensureGroupDetails(state);
 
