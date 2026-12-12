@@ -205,7 +205,20 @@ async function buildProfileReply(name, stats) {
                 `## Fortnite Stats — ${escapeMarkdown(name)}\n`
                 + '-# Lifetime Battle Royale stats'
             )
+        )
+        .addSeparatorComponents(separator())
+        .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(statLines.join('\n'))
         );
+
+    if (modeLines.length)
+        container
+            .addSeparatorComponents(separator())
+            .addTextDisplayComponents(
+                new TextDisplayBuilder().setContent(
+                    `### Modes\n${modeLines.join('\n')}`
+                )
+            );
 
     const files = [];
 
@@ -224,20 +237,6 @@ async function buildProfileReply(name, stats) {
     catch (error) {
         console.error('Fortnite dashboard rendering failed:', error);
     }
-
-    container.addSeparatorComponents(separator())
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(statLines.join('\n'))
-        );
-
-    if (modeLines.length)
-        container
-            .addSeparatorComponents(separator())
-            .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(
-                    `### Modes\n${modeLines.join('\n')}`
-                )
-            );
 
     container
         .addSeparatorComponents(separator())
