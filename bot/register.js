@@ -39,21 +39,28 @@ async function query(url) {
     return (await response.json()) || [];
 }
 
+// The cache is only useful while it belongs to the current application.
+// Sending command IDs from a previous app causes APPLICATION_COMMANDS_INVALID_ID.
+function isStale(commands) {
+    return !Array.isArray(commands)
+        || commands.some(command => command.application_id !== APP_ID);
+}
+
 class Log {
     async load() {
         this.data = await util.load(COMMANDS_LOG_FILE, {});
 
-        if (!this.data['']) {
+        if (isStale(this.data[''])) {
             util.log('Fetching global commands...');
             this.data[''] = await query('commands');
         }
 
-        if (!this.data[APP_TEST_GUILD_ID]) {
+        if (isStale(this.data[APP_TEST_GUILD_ID])) {
             util.log('Fetching test guild commands...');
             this.data[APP_TEST_GUILD_ID] = await query(`guilds/${APP_TEST_GUILD_ID}/commands`);
         }
 
-        if ($guild && !this.data[$guild]) {
+        if ($guild && isStale(this.data[$guild])) {
             util.log('Fetching guild commands...');
             this.data[$guild] = await query(`guilds/${$guild}/commands`);
         }
