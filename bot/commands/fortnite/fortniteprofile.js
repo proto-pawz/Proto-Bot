@@ -247,9 +247,6 @@ async function buildProfileReply(name, stats) {
                     .setLabel('View on Fortnite Tracker')
                     .setURL(profileUrl)
             )
-        )
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent('-# Data: Osirion Fortnite API')
         );
 
     return { components: [container], files, flags: FLAGS, allowedMentions: { parse: [] } };
