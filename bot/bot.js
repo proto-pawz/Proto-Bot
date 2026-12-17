@@ -1,6 +1,6 @@
 import process from 'node:process';
 import * as util from '@lib/util.js';
-import { Client, GatewayIntentBits } from 'discord.js';
+import { Client, GatewayIntentBits, Partials } from 'discord.js';
 
 const ROOT = import.meta.dirname;
 const EVENTS = `${ROOT}/events/*.js`;
@@ -18,7 +18,12 @@ class Bot {
             intents: [
                 GatewayIntentBits.Guilds,
                 GatewayIntentBits.GuildMessages,
+                GatewayIntentBits.MessageContent,
                 GatewayIntentBits.DirectMessages
+            ],
+            partials: [
+                Partials.Channel,
+                Partials.Message
             ]
         });
 
