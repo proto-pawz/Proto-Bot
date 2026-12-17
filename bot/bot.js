@@ -19,6 +19,7 @@ class Bot {
                 GatewayIntentBits.Guilds,
                 GatewayIntentBits.GuildMessages,
                 GatewayIntentBits.MessageContent,
+                GatewayIntentBits.GuildModeration,
                 GatewayIntentBits.DirectMessages
             ],
             partials: [

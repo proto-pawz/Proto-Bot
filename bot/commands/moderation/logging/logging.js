@@ -9,6 +9,10 @@ import {
     execute as executeMessages,
     subcommand as messagesSubcommand
 } from './loggingmessages.js';
+import {
+    execute as executeServer,
+    subcommand as serverSubcommand
+} from './loggingserver.js';
 
 export const global = true;
 
@@ -16,6 +20,7 @@ export const data = new SlashCommandBuilder()
     .setName('logging')
     .setDescription('Configure moderation logging')
     .addSubcommand(messagesSubcommand)
+    .addSubcommand(serverSubcommand)
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setIntegrationTypes(
         ApplicationIntegrationType.GuildInstall
@@ -25,8 +30,13 @@ export const data = new SlashCommandBuilder()
     );
 
 export async function execute(interaction) {
-    if (interaction.options.getSubcommand() === 'messages')
+    const subcommand = interaction.options.getSubcommand();
+
+    if (subcommand === 'messages')
         return executeMessages(interaction);
+
+    if (subcommand === 'server')
+        return executeServer(interaction);
 }
 
 export default { global, data, execute };
