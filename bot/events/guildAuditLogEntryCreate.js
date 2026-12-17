@@ -27,72 +27,15 @@ const ACTION_NAMES = {
     [AuditLogEvent.ChannelCreate]: 'Channel created',
     [AuditLogEvent.ChannelUpdate]: 'Channel updated',
     [AuditLogEvent.ChannelDelete]: 'Channel deleted',
-    [AuditLogEvent.ChannelOverwriteCreate]: 'Channel permission overwrite created',
-    [AuditLogEvent.ChannelOverwriteUpdate]: 'Channel permission overwrite updated',
-    [AuditLogEvent.ChannelOverwriteDelete]: 'Channel permission overwrite deleted',
-    [AuditLogEvent.MemberKick]: 'Member kicked',
-    [AuditLogEvent.MemberPrune]: 'Members pruned',
-    [AuditLogEvent.MemberBanAdd]: 'Member banned',
-    [AuditLogEvent.MemberBanRemove]: 'Member unbanned',
-    [AuditLogEvent.MemberUpdate]: 'Member updated',
-    [AuditLogEvent.MemberRoleUpdate]: 'Member roles updated',
-    [AuditLogEvent.MemberMove]: 'Member moved',
-    [AuditLogEvent.MemberDisconnect]: 'Member disconnected',
-    [AuditLogEvent.BotAdd]: 'Bot added',
+    [AuditLogEvent.ChannelOverwriteCreate]: 'Channel permission created',
+    [AuditLogEvent.ChannelOverwriteUpdate]: 'Channel permission updated',
+    [AuditLogEvent.ChannelOverwriteDelete]: 'Channel permission deleted',
     [AuditLogEvent.RoleCreate]: 'Role created',
     [AuditLogEvent.RoleUpdate]: 'Role updated',
-    [AuditLogEvent.RoleDelete]: 'Role deleted',
-    [AuditLogEvent.InviteCreate]: 'Invite created',
-    [AuditLogEvent.InviteUpdate]: 'Invite updated',
-    [AuditLogEvent.InviteDelete]: 'Invite deleted',
-    [AuditLogEvent.WebhookCreate]: 'Webhook created',
-    [AuditLogEvent.WebhookUpdate]: 'Webhook updated',
-    [AuditLogEvent.WebhookDelete]: 'Webhook deleted',
-    [AuditLogEvent.EmojiCreate]: 'Emoji created',
-    [AuditLogEvent.EmojiUpdate]: 'Emoji updated',
-    [AuditLogEvent.EmojiDelete]: 'Emoji deleted',
-    [AuditLogEvent.MessagePin]: 'Message pinned',
-    [AuditLogEvent.MessageUnpin]: 'Message unpinned',
-    [AuditLogEvent.IntegrationCreate]: 'Integration created',
-    [AuditLogEvent.IntegrationUpdate]: 'Integration updated',
-    [AuditLogEvent.IntegrationDelete]: 'Integration deleted',
-    [AuditLogEvent.StageInstanceCreate]: 'Stage instance created',
-    [AuditLogEvent.StageInstanceUpdate]: 'Stage instance updated',
-    [AuditLogEvent.StageInstanceDelete]: 'Stage instance deleted',
-    [AuditLogEvent.StickerCreate]: 'Sticker created',
-    [AuditLogEvent.StickerUpdate]: 'Sticker updated',
-    [AuditLogEvent.StickerDelete]: 'Sticker deleted',
-    [AuditLogEvent.GuildScheduledEventCreate]: 'Scheduled event created',
-    [AuditLogEvent.GuildScheduledEventUpdate]: 'Scheduled event updated',
-    [AuditLogEvent.GuildScheduledEventDelete]: 'Scheduled event deleted',
-    [AuditLogEvent.ThreadCreate]: 'Thread created',
-    [AuditLogEvent.ThreadUpdate]: 'Thread updated',
-    [AuditLogEvent.ThreadDelete]: 'Thread deleted',
-    [AuditLogEvent.ApplicationCommandPermissionUpdate]: 'Command permissions updated',
-    [AuditLogEvent.SoundboardSoundCreate]: 'Soundboard sound created',
-    [AuditLogEvent.SoundboardSoundUpdate]: 'Soundboard sound updated',
-    [AuditLogEvent.SoundboardSoundDelete]: 'Soundboard sound deleted',
-    [AuditLogEvent.AutoModerationRuleCreate]: 'AutoMod rule created',
-    [AuditLogEvent.AutoModerationRuleUpdate]: 'AutoMod rule updated',
-    [AuditLogEvent.AutoModerationRuleDelete]: 'AutoMod rule deleted',
-    [AuditLogEvent.AutoModerationBlockMessage]: 'AutoMod blocked a message',
-    [AuditLogEvent.AutoModerationFlagToChannel]: 'AutoMod flagged a message',
-    [AuditLogEvent.AutoModerationUserCommunicationDisabled]: 'Member timed out',
-    [AuditLogEvent.CreatorMonetizationRequestCreated]: 'Creator monetization request created',
-    [AuditLogEvent.CreatorMonetizationTermsAccepted]: 'Creator monetization terms accepted',
-    [AuditLogEvent.OnboardingPromptCreate]: 'Onboarding prompt created',
-    [AuditLogEvent.OnboardingPromptUpdate]: 'Onboarding prompt updated',
-    [AuditLogEvent.OnboardingPromptDelete]: 'Onboarding prompt deleted',
-    [AuditLogEvent.OnboardingCreate]: 'Onboarding created',
-    [AuditLogEvent.OnboardingUpdate]: 'Onboarding updated',
-    [AuditLogEvent.HomeSettingsCreate]: 'Server guide created',
-    [AuditLogEvent.HomeSettingsUpdate]: 'Server guide updated'
+    [AuditLogEvent.RoleDelete]: 'Role deleted'
 };
 
-const IGNORED_ACTIONS = new Set([
-    AuditLogEvent.MessageDelete,
-    AuditLogEvent.MessageBulkDelete
-]);
+const ALLOWED_ACTIONS = new Set(Object.keys(ACTION_NAMES).map(Number));
 
 const KEY_LABELS = {
     name: 'Name',
@@ -414,8 +357,14 @@ function formatValue(key, value) {
     return escapeText(value);
 }
 
-function formatChange(change) {
+const NOISY_ROLE_KEYS = new Set(['position']);
+
+function formatChange(change, action) {
     const key = change.key;
+
+    if (action === AuditLogEvent.RoleUpdate && NOISY_ROLE_KEYS.has(key))
+        return null;
+
     const label = escapeText(humanizeKey(key), 100);
 
     if (key === '$add' || key === '$remove') {
@@ -491,7 +440,7 @@ export async function execute(entry, guild) {
     if (!guild?.id || !entry)
         return;
 
-    if (IGNORED_ACTIONS.has(entry.action))
+    if (!ALLOWED_ACTIONS.has(entry.action))
         return;
 
     if (!isDatabaseConfigured())
@@ -549,9 +498,12 @@ export async function execute(entry, guild) {
         );
 
     const changes = [...(entry.changes?.values?.() ?? entry.changes ?? [])]
-        .slice(0, 12)
-        .map(formatChange)
-        .filter(Boolean);
+        .map(change => formatChange(change, entry.action))
+        .filter(Boolean)
+        .slice(0, 12);
+
+    if (!changes.length && entry.action === AuditLogEvent.RoleUpdate)
+        return;
 
     if (changes.length) {
         container
