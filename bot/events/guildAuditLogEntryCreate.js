@@ -530,7 +530,6 @@ export async function execute(entry, guild) {
             : 'Unknown';
 
     const lines = [
-        `**Action:** ${escapeText(action, 120)}`,
         `**By:** ${executorLabel}`,
         `**Target:** ${targetLabel(entry, guild)}`,
         `**Time:** <t:${time}:F> (<t:${time}:R>)`
@@ -542,7 +541,7 @@ export async function execute(entry, guild) {
     const container = new ContainerBuilder()
         .setAccentColor(ACCENT)
         .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent('## Server log')
+            new TextDisplayBuilder().setContent(`## ${escapeText(action, 120)}`)
         )
         .addSeparatorComponents(separator())
         .addTextDisplayComponents(
