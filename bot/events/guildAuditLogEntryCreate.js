@@ -4,6 +4,7 @@ import {
     ContainerBuilder,
     Events,
     MessageFlags,
+    PermissionFlagsBits,
     SeparatorBuilder,
     SeparatorSpacingSize,
     TextDisplayBuilder,
@@ -93,31 +94,78 @@ const IGNORED_ACTIONS = new Set([
     AuditLogEvent.MessageBulkDelete
 ]);
 
+const KEY_LABELS = {
+    name: 'Name',
+    topic: 'Topic',
+    type: 'Type',
+    nsfw: 'Age-restricted',
+    bitrate: 'Bitrate',
+    user_limit: 'User limit',
+    rate_limit_per_user: 'Slowmode',
+    position: 'Position',
+    permission_overwrites: 'Permission overwrites',
+    permissions: 'Permissions',
+    color: 'Color',
+    hoist: 'Displayed separately',
+    mentionable: 'Mentionable',
+    allow: 'Allowed permissions',
+    deny: 'Denied permissions',
+    icon_hash: 'Icon',
+    splash_hash: 'Splash',
+    owner_id: 'Owner',
+    region: 'Region',
+    afk_channel_id: 'AFK channel',
+    afk_timeout: 'AFK timeout',
+    mfa_level: '2FA requirement',
+    verification_level: 'Verification level',
+    explicit_content_filter: 'Explicit content filter',
+    default_message_notifications: 'Default notifications',
+    vanity_url_code: 'Vanity URL',
+    premium_progress_bar_enabled: 'Boost progress bar',
+    system_channel_id: 'System channel',
+    rules_channel_id: 'Rules channel',
+    public_updates_channel_id: 'Community updates channel',
+    preferred_locale: 'Preferred language',
+    description: 'Description',
+    archived: 'Archived',
+    auto_archive_duration: 'Auto-archive duration',
+    locked: 'Locked',
+    invitable: 'Invitable',
+    code: 'Invite code',
+    channel_id: 'Channel',
+    inviter_id: 'Inviter',
+    max_uses: 'Max uses',
+    uses: 'Uses',
+    max_age: 'Max age',
+    temporary: 'Temporary',
+    mute: 'Muted',
+    deaf: 'Deafened',
+    nick: 'Nickname',
+    avatar_hash: 'Avatar',
+    communication_disabled_until: 'Timeout until',
+    flags: 'Flags',
+    default_auto_archive_duration: 'Default auto-archive duration',
+    $add: 'Roles added',
+    $remove: 'Roles removed'
+};
+
+const PERMISSION_NAMES = Object.fromEntries(
+    Object.entries(PermissionFlagsBits).map(([name, bit]) => [bit.toString(), name])
+);
+
 function separator() {
     return new SeparatorBuilder()
         .setDivider(true)
         .setSpacing(SeparatorSpacingSize.Small);
 }
 
-function clean(value, max = MAX) {
-    if (value === null || value === undefined)
+function escapeText(text, max = MAX) {
+    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+
+    if (!value)
         return '—';
 
-    let text;
-
-    if (typeof value === 'string')
-        text = value;
-    else if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'bigint')
-        text = String(value);
-    else
-        text = JSON.stringify(value);
-
-    text = text.replace(/\s+/g, ' ').trim();
-
-    if (!text)
-        return '—';
-
-    const escaped = escapeMarkdown(text, {
+    const escaped = escapeMarkdown(value, {
         heading: true,
         maskedLink: true,
         numberedList: true,
@@ -125,6 +173,265 @@ function clean(value, max = MAX) {
     });
 
     return escaped.length > max ? `${escaped.slice(0, max - 1)}…` : escaped;
+}
+
+function humanizeKey(key) {
+    if (KEY_LABELS[key])
+        return KEY_LABELS[key];
+
+    return String(key)
+        .replace(/^\$/, '')
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, char => char.toUpperCase());
+}
+
+function formatBool(value) {
+    return value ? 'Yes' : 'No';
+}
+
+function formatColor(value) {
+    if (typeof value !== 'number')
+        return null;
+
+    if (value === 0)
+        return 'Default';
+
+    return `#${value.toString(16).padStart(6, '0').toUpperCase()}`;
+}
+
+function formatDuration(seconds) {
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds))
+        return null;
+
+    if (seconds === 0)
+        return 'Off';
+
+    const units = [
+        ['day', 86400],
+        ['hour', 3600],
+        ['minute', 60],
+        ['second', 1]
+    ];
+
+    for (const [name, size] of units) {
+        if (seconds % size === 0) {
+            const amount = seconds / size;
+            return `${amount} ${name}${amount === 1 ? '' : 's'}`;
+        }
+    }
+
+    return `${seconds} seconds`;
+}
+
+function formatPermissions(value) {
+    if (value === null || value === undefined)
+        return '—';
+
+    const bitfield = typeof value === 'bigint' ? value : BigInt(value);
+    if (bitfield === 0n)
+        return 'None';
+
+    const names = Object.entries(PERMISSION_NAMES)
+        .filter(([bit]) => (bitfield & BigInt(bit)) === BigInt(bit))
+        .map(([, name]) => name
+            .replace(/([a-z])([A-Z])/g, '$1 $2')
+            .replace(/V A D/g, 'VAD')
+        );
+
+    if (!names.length)
+        return `Custom permissions (${bitfield.toString()})`;
+
+    const shown = names.slice(0, 8);
+    const extra = names.length - shown.length;
+    return extra > 0
+        ? `${shown.join(', ')}, +${extra} more`
+        : shown.join(', ');
+}
+
+function formatIdList(value, formatter) {
+    const items = Array.isArray(value) ? value : [value];
+    const parts = items
+        .map(formatter)
+        .filter(Boolean);
+
+    if (!parts.length)
+        return null;
+
+    return parts.join(', ');
+}
+
+function formatRoleLike(item) {
+    if (!item || typeof item !== 'object')
+        return null;
+
+    const name = item.name ? escapeText(item.name, 80) : 'Unnamed role';
+    if (item.id)
+        return `${name} (<@&${item.id}>)`;
+
+    return name;
+}
+
+function formatOverwrite(item) {
+    if (!item || typeof item !== 'object')
+        return null;
+
+    const id = item.id;
+    const type = item.type;
+    let target = 'Unknown target';
+
+    if (type === 0 && id)
+        target = `Role <@&${id}>`;
+    else if (type === 1 && id)
+        target = `Member <@${id}>`;
+    else if (id)
+        target = `ID ${id}`;
+
+    const parts = [target];
+
+    if (item.allow !== undefined)
+        parts.push(`Allow: ${formatPermissions(item.allow)}`);
+    if (item.deny !== undefined)
+        parts.push(`Deny: ${formatPermissions(item.deny)}`);
+
+    return parts.join(' · ');
+}
+
+function formatChannelType(value) {
+    if (typeof value !== 'number')
+        return null;
+
+    return channelTypeName(value);
+}
+
+function formatOverwriteTargetType(value) {
+    if (value === 0)
+        return 'Role';
+    if (value === 1)
+        return 'Member';
+
+    return null;
+}
+
+function formatValue(key, value) {
+    if (value === null || value === undefined)
+        return '—';
+
+    if (key === '$add' || key === '$remove') {
+        const formatted = formatIdList(value, formatRoleLike);
+        if (formatted)
+            return formatted;
+    }
+
+    if (key === 'permission_overwrites') {
+        const formatted = formatIdList(value, formatOverwrite);
+        if (formatted)
+            return formatted;
+    }
+
+    if (key === 'type') {
+        const channelType = formatChannelType(value);
+        if (channelType && channelType !== 'Channel')
+            return channelType;
+
+        const overwriteType = formatOverwriteTargetType(value);
+        if (overwriteType)
+            return overwriteType;
+    }
+
+    if (key === 'color')
+        return formatColor(value) ?? escapeText(value);
+
+    if (typeof value === 'boolean')
+        return formatBool(value);
+
+    if (key === 'communication_disabled_until' || key === 'timestamp') {
+        const time = Date.parse(value);
+        if (Number.isFinite(time))
+            return `<t:${Math.floor(time / 1000)}:F>`;
+    }
+
+    if (key === 'rate_limit_per_user' || key === 'afk_timeout' || key === 'max_age') {
+        const formatted = formatDuration(Number(value));
+        if (formatted)
+            return formatted;
+    }
+
+    if (key === 'auto_archive_duration' || key === 'default_auto_archive_duration') {
+        const formatted = formatDuration(Number(value) * 60);
+        if (formatted)
+            return formatted;
+    }
+
+    if ((key === 'allow' || key === 'deny' || key === 'permissions') && (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint'))
+        return formatPermissions(value);
+
+    if (key === 'channel_id' && typeof value === 'string')
+        return `<#${value}>`;
+
+    if ((key === 'owner_id' || key === 'inviter_id') && typeof value === 'string')
+        return `<@${value}>`;
+
+    if (Array.isArray(value)) {
+        if (!value.length)
+            return 'None';
+
+        const simple = value.every(item => ['string', 'number', 'boolean'].includes(typeof item));
+        if (simple)
+            return escapeText(value.join(', '));
+
+        const formatted = value.map(item => {
+            if (item && typeof item === 'object') {
+                const role = formatRoleLike(item);
+                if (role && item.name !== undefined)
+                    return role;
+                const overwrite = formatOverwrite(item);
+                if (overwrite)
+                    return overwrite;
+            }
+            return null;
+        }).filter(Boolean);
+
+        if (formatted.length === value.length)
+            return formatted.join(', ');
+
+        return `${value.length} item${value.length === 1 ? '' : 's'}`;
+    }
+
+    if (typeof value === 'object') {
+        const overwrite = formatOverwrite(value);
+        if ((key === 'permission_overwrites' || value.allow !== undefined || value.deny !== undefined) && overwrite)
+            return overwrite;
+
+        // Common Discord API shapes
+        if (value.name && value.id)
+            return `${escapeText(value.name, 80)} (${escapeText(value.id, 40)})`;
+        if (value.id)
+            return escapeText(value.id, 60);
+
+        return `${Object.keys(value).length} values`;
+    }
+
+    return escapeText(value);
+}
+
+function formatChange(change) {
+    const key = change.key;
+    const label = escapeText(humanizeKey(key), 100);
+
+    if (key === '$add' || key === '$remove') {
+        const value = formatValue(key, change.new ?? change.old);
+        return `**${label}:** ${value}`;
+    }
+
+    const before = formatValue(key, change.old);
+    const after = formatValue(key, change.new);
+
+    if (change.old === undefined)
+        return `**${label}:** ${after}`;
+    if (change.new === undefined)
+        return `**${label}:** ${before} → _removed_`;
+
+    return `**${label}:** ${before} → ${after}`;
 }
 
 function channelTypeName(type) {
@@ -156,41 +463,28 @@ function targetLabel(entry, guild) {
 
     // Role
     if ('hoist' in target && 'mentionable' in target && 'position' in target)
-        return `Role: <@&${target.id}> (${clean(target.name)})`;
+        return `Role: <@&${target.id}> (${escapeText(target.name, 80)})`;
 
     // Channel-like
     if ('type' in target && Object.values(ChannelType).includes(target.type)) {
         const kind = channelTypeName(target.type);
-        const name = target.name ? clean(target.name) : 'unknown';
+        const name = target.name ? escapeText(target.name, 80) : 'unknown';
         return `${kind}: <#${target.id}> (${name})`;
     }
 
     // User / member
     if ('username' in target)
-        return `User: <@${target.id}> (${clean(target.tag ?? target.username)})`;
+        return `User: <@${target.id}> (${escapeText(target.tag ?? target.username, 100)})`;
 
     // Guild
     if (target.id === guild.id && 'name' in target)
-        return `Server: ${clean(target.name)}`;
+        return `Server: ${escapeText(target.name, 100)}`;
 
     // Generic named object (emoji, webhook, integration, etc.)
     if ('name' in target)
-        return `${clean(target.constructor?.name ?? 'Target')}: ${clean(target.name)}${id ? ` (${id})` : ''}`;
+        return `${escapeText(target.constructor?.name ?? 'Target', 40)}: ${escapeText(target.name, 80)}${id ? ` (${id})` : ''}`;
 
     return id ? `Target ${id}` : 'Unknown target';
-}
-
-function formatChange(change) {
-    const key = change.key;
-    const before = clean(change.old);
-    const after = clean(change.new);
-
-    if (change.old === undefined)
-        return `**${clean(key, 100)}:** ${after}`;
-    if (change.new === undefined)
-        return `**${clean(key, 100)}:** ${before} → _removed_`;
-
-    return `**${clean(key, 100)}:** ${before} → ${after}`;
 }
 
 export async function execute(entry, guild) {
@@ -230,20 +524,20 @@ export async function execute(entry, guild) {
     const action = ACTION_NAMES[entry.action] ?? `Audit action ${entry.action}`;
     const time = Math.floor((entry.createdTimestamp || Date.now()) / 1000);
     const executorLabel = executor
-        ? `${executor} (${clean(executor.tag ?? executor.username, 100)})`
+        ? `${executor} (${escapeText(executor.tag ?? executor.username, 100)})`
         : entry.executorId
             ? `Unknown user (\`${entry.executorId}\`)`
             : 'Unknown';
 
     const lines = [
-        `**Action:** ${clean(action, 120)}`,
+        `**Action:** ${escapeText(action, 120)}`,
         `**By:** ${executorLabel}`,
         `**Target:** ${targetLabel(entry, guild)}`,
         `**Time:** <t:${time}:F> (<t:${time}:R>)`
     ];
 
     if (entry.reason)
-        lines.push(`**Reason:** ${clean(entry.reason, 300)}`);
+        lines.push(`**Reason:** ${escapeText(entry.reason, 300)}`);
 
     const container = new ContainerBuilder()
         .setAccentColor(ACCENT)
@@ -257,7 +551,8 @@ export async function execute(entry, guild) {
 
     const changes = [...(entry.changes?.values?.() ?? entry.changes ?? [])]
         .slice(0, 12)
-        .map(formatChange);
+        .map(formatChange)
+        .filter(Boolean);
 
     if (changes.length) {
         container
